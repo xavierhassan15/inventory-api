@@ -1,0 +1,65 @@
+---
+- name: Install and configure Prometheus and node_exporter
+  hosts: localhost
+  become: true
+  tasks:
+    - name: Install Prometheus and node_exporter
+      apt:
+        name:
+          - prometheus
+          - prometheus-node-exporter
+        state: present
+        update_cache: true
+
+    - name: Configure Prometheus scrape targets
+      copy:
+        dest: /etc/prometheus/prometheus.yml
+        content: |
+          global:
+            scrape_interval: 15s
+            evaluation_interval: 15s
+          rule_files:
+            - /etc/prometheus/alerts.yml
+          scrape_configs:
+            - job_name: inventory-api
+              metrics_path: /metrics
+              static_configs:
+                - targets: ['localhost:3000']
+            - job_name: node_exporter
+              static_configs:
+                - targets: ['localhost:9100']
+      notify: Restart Prometheus
+
+    - name: Configure AppDown alert rule
+      copy:
+        dest: /etc/prometheus/alerts.yml
+        content: |
+          groups:
+            - name: inventory-api-alerts
+              rules:
+                - alert: AppDown
+                  expr: up{job="inventory-api"} == 0
+                  for: 30s
+                  labels:
+                    severity: critical
+                  annotations:
+                    summary: Inventory API is down
+      notify: Restart Prometheus
+
+    - name: Enable and start Prometheus
+      service:
+        name: prometheus
+        state: started
+        enabled: true
+
+    - name: Enable and start node_exporter
+      service:
+        name: prometheus-node-exporter
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart Prometheus
+      service:
+        name: prometheus
+        state: restarted
